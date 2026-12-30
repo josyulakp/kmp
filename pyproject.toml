@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kmp"
+version = "0.1.0"
+description = "Riemannian Kernelized Movement Primitives (Muhlbauer et al., arXiv:2610.08650)"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24", "scipy>=1.10", "threadpoolctl>=3"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["kmp*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: reproduces a paper experiment end to end (a few seconds)"]
