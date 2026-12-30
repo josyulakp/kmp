@@ -1,0 +1,818 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Riemannian KMP Explained</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column (68ch) with wider "bench" panels for the live demos, like a lab notebook
+   where the instruments sit between the paragraphs. */
+:root {
+  --bg: #f6f8fb; --surface: #ffffff; --ink: #14202e; --ink2: #5b6878; --line: #dde3ec; --grid: #e6ebf2;
+  --accent: #1b64be; --accent-soft: #e3eefb; --code-bg: #eef2f7;
+  --c1: #257de0; --c2: #f47230; --c3: #00b894; --c4: #f2a600; --band: rgba(37,125,224,.20); --shade: rgba(20,32,46,.055);
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f151d; --surface: #171f2a; --ink: #e8edf4; --ink2: #9aa7b8; --line: #2a3544; --grid: #232d3a;
+  --accent: #6aabf1; --accent-soft: #1a2a40; --code-bg: #1c2633;
+  --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --band: rgba(51,140,237,.26); --shade: rgba(232,237,244,.06);
+  color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0f151d; --surface: #171f2a; --ink: #e8edf4; --ink2: #9aa7b8; --line: #2a3544; --grid: #232d3a;
+  --accent: #6aabf1; --accent-soft: #1a2a40; --code-bg: #1c2633;
+  --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --band: rgba(51,140,237,.26); --shade: rgba(232,237,244,.06);
+  color-scheme: dark }
+
+body { background: var(--bg); color: var(--ink); font: 400 16px/1.65 var(--body); }
+.wrap { max-width: 1040px; margin: 0 auto; padding-block: 28px 80px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.col { max-width: 68ch; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; line-height: 1.15; margin: 0; }
+h1 { font-size: clamp(2rem, 5vw, 3rem); font-weight: 700; letter-spacing: -.02em; }
+h2 { font-size: 1.6rem; font-weight: 600; margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--line); }
+h3 { font-size: 1.1rem; font-weight: 600; margin-top: 28px; }
+p { margin: 14px 0 0; }
+a { color: var(--accent); }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.eyebrow { font: 500 .78rem/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink2); }
+.lede { font-size: 1.15rem; color: var(--ink); }
+.meta { color: var(--ink2); font-size: .9rem; }
+code, pre { font-family: var(--mono); font-size: .86em; }
+code { background: var(--code-bg); padding: .1em .35em; border-radius: 4px; }
+pre { background: var(--code-bg); padding: 14px 16px; border-radius: 8px; overflow-x: auto; line-height: 1.5; margin: 14px 0 0; }
+pre code { background: none; padding: 0; font-size: 1em; }
+.where { font: 500 .8rem/1.4 var(--mono); color: var(--ink2); margin-top: 10px; }
+.where b { color: var(--accent); font-weight: 500; }
+nav.toc { display: flex; flex-wrap: wrap; gap: 6px 8px; margin-top: 22px; }
+nav.toc a { font: 500 .85rem/1 var(--body); text-decoration: none; padding: 8px 12px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); background: var(--surface); }
+nav.toc a:hover { border-color: var(--accent); color: var(--accent); }
+.eq { overflow-x: auto; overflow-y: hidden; padding: 6px 0; margin-top: 8px; }
+mjx-container[display="true"] { margin: .6em 0 !important; }
+.num { float: right; color: var(--ink2); font: 400 .8rem var(--mono); }
+ul { margin: 12px 0 0; padding-left: 1.2em; } li { margin-top: 6px; }
+.tablewrap { overflow-x: auto; margin-top: 14px; }
+table { border-collapse: collapse; width: 100%; font-size: .92rem; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 500 .78rem var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--ink2); }
+td.r, th.r { text-align: right; }
+
+/* pipeline */
+.pipe { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 20px; }
+.pipe div { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; min-width: 0; }
+.pipe b { display: block; font: 600 .95rem var(--display); }
+.pipe span { display: block; color: var(--ink2); font-size: .85rem; line-height: 1.4; margin-top: 4px; }
+.pipe i { font: 500 .72rem var(--mono); color: var(--accent); font-style: normal; }
+
+/* demo bench */
+.bench { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-top: 22px; }
+.bench h3 { margin-top: 0; }
+.bench .hint { color: var(--ink2); font-size: .9rem; margin-top: 4px; }
+.controls { display: flex; flex-wrap: wrap; gap: 12px 22px; margin-top: 14px; align-items: flex-end; }
+.ctl { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: .82rem; color: var(--ink2); }
+.ctl output { color: var(--ink); font: 500 .82rem var(--mono); }
+.ctl input[type=range] { width: 170px; max-width: 100%; accent-color: var(--accent); }
+.ctl select, button { font: 500 .88rem var(--body); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; }
+button { cursor: pointer; } button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+.check { flex-direction: row; align-items: center; gap: 8px; color: var(--ink); font-size: .88rem; }
+.check input { accent-color: var(--accent); width: 16px; height: 16px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg label { padding: 7px 12px; font: 500 .88rem var(--body); color: var(--ink); cursor: pointer; background: var(--bg); }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg input:checked + label { background: var(--accent); color: var(--surface); }
+.seg input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: -2px; }
+canvas { display: block; width: 100%; margin-top: 14px; border-radius: 6px; touch-action: manipulation; }
+canvas.click { cursor: crosshair; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; font-size: .84rem; color: var(--ink2); }
+.legend span::before { content: ""; display: inline-block; width: 18px; height: 3px; border-radius: 2px; margin-right: 7px; vertical-align: middle; background: var(--k); }
+.legend .dot::before { width: 9px; height: 9px; border-radius: 50%; }
+.legend .dash::before { background: repeating-linear-gradient(90deg, var(--k) 0 5px, transparent 5px 8px); }
+.legend .fill::before { height: 10px; opacity: .8; }
+.readout { margin-top: 10px; font: 400 .85rem/1.5 var(--mono); color: var(--ink); background: var(--code-bg); border-radius: 6px; padding: 8px 12px; }
+.split { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; align-items: center; }
+@media (max-width: 640px) { .split { grid-template-columns: minmax(0, 1fr); } .ctl input[type=range] { width: 140px; } }
+.note { border-left: 3px solid var(--c4); padding: 2px 0 2px 14px; margin-top: 18px; color: var(--ink); }
+footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--ink2); font-size: .85rem; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header class="col">
+    <div class="eyebrow">Paper walkthrough · arXiv:2610.08650</div>
+    <h1>Riemannian Kernelized Movement Primitives</h1>
+    <p class="lede">How a robot can learn a motion from a handful of demonstrations, know how sure it is at every moment, and be corrected in milliseconds. This page explains the paper, shows the equations, runs them live, and points to the code that implements each one.</p>
+    <p class="meta">Paper: <em>Fast Non-Parametric Heteroscedastic Imitation Learning With Geometric Priors</em>, Mühlbauer, Sachtler, Knauer, Küçükgenç, Huang, Albu-Schäffer, Silvério. Code: the <code>kmp</code> Python package (NumPy and SciPy), 192 tests.</p>
+    <nav class="toc" aria-label="Sections">
+      <a href="#idea">The idea</a><a href="#model">The model</a><a href="#playground">Playground</a><a href="#manifolds">Manifolds</a><a href="#turn">A full turn</a><a href="#adapt">Adaptation</a><a href="#frames">Task frames</a><a href="#kernels">Kernels</a><a href="#cholesky">Fast updates</a><a href="#results">Results</a><a href="#code">Code map</a>
+    </nav>
+  </header>
+
+  <section id="idea">
+    <div class="col">
+      <h2>The idea in one paragraph</h2>
+      <p>You show a robot a task a few times. From those demonstrations it should produce a trajectory, and for every point on it a covariance that says how much the motion may vary. That covariance has two sources. <strong>Aleatoric</strong> uncertainty is in the data: the demonstrations themselves disagreed here. <strong>Epistemic</strong> uncertainty is a lack of data: nobody showed the robot this part. A kernelized movement primitive (KMP) gives both, and because both change along the motion the model is called <em>heteroscedastic</em>.</p>
+      <p>The paper makes three additions to the KMP. It works directly on curved spaces such as orientations, instead of flattening them at one point. It introduces a kernel that gives one uncertainty per degree of freedom. And it replaces the matrix inverse with an updatable Cholesky factor, so that adding or removing a correction costs a few milliseconds.</p>
+    </div>
+    <div class="pipe" aria-label="Pipeline">
+      <div><i>input</i><b>Demonstrations</b><span>A few recorded poses over time or state.</span></div>
+      <div><i>gaussian.py</i><b>Mixture model</b><span>A Gaussian mixture on the manifold summarizes them.</span></div>
+      <div><i>gaussian.py</i><b>Reference</b><span>Regression gives N points: input, mean, covariance.</span></div>
+      <div><i>kmp.py</i><b>KMP</b><span>Kernel fit of the reference. Predicts mean and covariance.</span></div>
+      <div><i>kmp.py · task_param.py</i><b>Adapt and fuse</b><span>Via points, soft deformations, new object frames.</span></div>
+    </div>
+  </section>
+
+  <section id="model">
+    <div class="col">
+      <h2>The model</h2>
+      <p>The reference is a set \(D=\{s_n,\mu_n,\Sigma_n\}_{n=1}^{N}\): an input \(s_n\) (time, or the robot state), a mean \(\mu_n\), and a covariance \(\Sigma_n\) that says how tightly the demonstrations agreed there. In flat space the KMP predicts, for a new input \(s^*\),</p>
+      <div class="eq">\[ \mathbb{E}[\xi(s^*)] = k^*\,(K+\lambda\Sigma)^{-1}\mu \tag{4} \]</div>
+      <div class="eq">\[ \operatorname{Cov}[\xi(s^*)] = \alpha\left(k(s^*,s^*) - k^*\,(K+\lambda_c\Sigma)^{-1}k^{*\top}\right) \tag{5} \]</div>
+      <p>\(K\) holds the kernel between all pairs of reference inputs, \(k^*\) the kernel between the query and the reference, and \(\Sigma=\operatorname{blockdiag}(\Sigma_1,\dots,\Sigma_N)\). Read the mean as a weighted vote of the reference points: nearby points (large kernel) count more, and points with a large \(\Sigma_n\) count less, because \(\lambda\Sigma\) acts as their noise level.</p>
+      <p>This is Gaussian-process regression with one change. A Gaussian process uses the same noise for every observation. Setting \(\Sigma = I\), \(\lambda_c=\lambda\) and \(\alpha=1\) gives exactly that. Keeping a separate \(\Sigma_n\) per point is what makes the KMP heteroscedastic.</p>
+      <p>The covariance has the two parts. Far from any reference point \(k^*\to 0\), the second term vanishes and the prior \(k(s^*,s^*)\) remains: that is the epistemic part. Near the data the second term cancels most of the prior, and what is left grows with \(\Sigma_n\): that is the aleatoric part.</p>
+      <p class="where">In the code: <b>kmp/kmp.py</b> · <code>KMP.fit</code>, <code>KMP.predict</code></p>
+      <pre><code>from kmp import KMP, SeparableKernel, Euclidean, pose_manifold
+
+M1 = pose_manifold()                                  # poses: R^3 x SO(3)
+kernel = SeparableKernel(Euclidean(1), dim_out=6, kind="matern52", lengthscale=0.3)
+model = KMP(kernel, M1, lam=1.0).fit(S, MU, SIGMA)    # the reference
+mean, cov = model.predict(s_query)                    # poses and 6x6 covariances</code></pre>
+    </div>
+  </section>
+
+  <section id="playground">
+    <div class="col">
+      <h2>Playground: a KMP in one dimension</h2>
+      <p>The reference below is tight in the first half (the demonstrations agreed) and loose in the second half. Change the kernel and the regularization, cut a hole in the data, then click in the plot to correct the motion.</p>
+    </div>
+    <div class="bench">
+      <h3>Mean and uncertainty, live</h3>
+      <div class="hint">Click in the plot to place a correction at that input and height.</div>
+      <div class="controls">
+        <div class="ctl"><span>Kernel</span><select id="d1-kern"><option value="m52">Matérn 5/2</option><option value="m32">Matérn 3/2</option><option value="rbf">RBF</option></select></div>
+        <label class="ctl" for="d1-l">Length scale l <output id="d1-l-o"></output><input type="range" id="d1-l" min="0.03" max="0.3" step="0.005" value="0.12"></label>
+        <label class="ctl" for="d1-lam">Regularization λ <output id="d1-lam-o"></output><input type="range" id="d1-lam" min="0" max="2.4" step="0.05" value="1.6"></label>
+        <label class="ctl check" for="d1-gap"><input type="checkbox" id="d1-gap"> Remove the data between 0.40 and 0.65</label>
+      </div>
+      <div class="controls">
+        <div class="ctl"><span>A click adds</span>
+          <div class="seg"><input type="radio" name="d1-mode" id="d1-via" value="via" checked><label for="d1-via">Via point</label><input type="radio" name="d1-mode" id="d1-null" value="null"><label for="d1-null">Null-space action</label></div></div>
+        <label class="ctl" for="d1-scale">Null-space scale <output id="d1-scale-o"></output><input type="range" id="d1-scale" min="0" max="2" step="0.05" value="0"></label>
+        <button id="d1-clear" type="button">Clear corrections</button>
+      </div>
+      <canvas id="d1" class="click" tabindex="0" aria-label="KMP mean and uncertainty band over the input s"></canvas>
+      <div class="legend">
+        <span class="dot" style="--k:var(--c2)">reference mean, bar = ±2σ of Σₙ</span>
+        <span style="--k:var(--c1)">KMP mean</span>
+        <span class="fill" style="--k:var(--band)">±2σ predicted</span>
+        <span class="dash" style="--k:var(--ink2)">before corrections</span>
+        <span class="dot" style="--k:var(--c1)">via point</span>
+        <span class="dot" style="--k:var(--c3)">null-space target</span>
+      </div>
+      <div class="readout" id="d1-out"></div>
+    </div>
+    <div class="col">
+      <p>Three things to try. Tick the gap: the band opens where there is no data, although the mean still looks plausible. Add a via point on the tight half and then on the loose half: both are hit exactly, and the band closes around them. Switch to a null-space action and click at the same two places: the same request moves the loose half far more, because the model defends what the demonstrations agreed on.</p>
+      <p class="meta">The plot uses \(\alpha = 1/\lambda\), which makes the predicted variance near an isolated reference point equal to that point's own variance.</p>
+    </div>
+  </section>
+
+  <section id="manifolds">
+    <div class="col">
+      <h2>Why manifolds</h2>
+      <p>A position is a vector, and vectors can be averaged and interpolated. An orientation is not: unit quaternions live on the sphere \(S^3\), and a weighted sum of them is not a rotation. Riemannian geometry supplies the two operations that replace subtraction and addition.</p>
+      <div class="eq">\[ u = \operatorname{Log}_{x_1}(x_2) \in T_{x_1}\mathcal{M}, \qquad x_2 = \operatorname{Exp}_{x_1}(u) \]</div>
+      <p>\(\operatorname{Log}\) gives the tangent vector at \(x_1\) that points to \(x_2\). \(\operatorname{Exp}\) walks from \(x_1\) along a tangent vector and returns the point reached. Parallel transport \(\Gamma_{x_1\to x_2}\) carries a tangent vector from one point to another. With these, a Gaussian on a manifold has a mean on the manifold and a covariance in the tangent space at that mean:</p>
+      <div class="eq">\[ \mathcal{N}(x\mid\mu,\Sigma) = \frac{1}{\sqrt{(2\pi)^D\det\Sigma}}\; \exp\!\left(-\tfrac12\,\operatorname{Log}_\mu(x)^\top\Sigma^{-1}\operatorname{Log}_\mu(x)\right) \tag{1} \]</div>
+      <p>The paper derives the KMP in this setting. The weights are found by a least-squares problem whose residuals are measured in the tangent space of each reference mean (equations 8 and 9), and the result has the same shape as before with \(\operatorname{Log}\) and \(\operatorname{Exp}\) around it:</p>
+      <div class="eq">\[ \mathbb{E}[\xi(s^*)] = \operatorname{Exp}_e\!\left(-k^*_{\parallel}\,(K_{\parallel}+\lambda\Sigma)^{-1}\operatorname{Log}_\mu(e)\right) \tag{13} \]</div>
+      <div class="eq">\[ \Sigma(s^*) = k_{\parallel}(s^*,s^*) - k^*_{\parallel}\,(K_{\parallel}+\lambda\Sigma)^{-1}k^{*\top}_{\parallel} \tag{14} \]</div>
+      <p>\(e\) is the process mean, the pose the prediction falls back to far from the data. The subscript \(\parallel\) marks kernel blocks that have been parallel-transported between tangent spaces. On \(\mathbb{R}^n\), \(S^1\) and \(S^3\) that transport is the identity; on \(S^2\) it is a genuine rotation.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Manifold</th><th>Used for</th><th>Exp and Log in the code</th></tr></thead>
+        <tbody>
+          <tr><td>\(\mathbb{R}^n\)</td><td>positions, time, velocities</td><td>addition and subtraction</td></tr>
+          <tr><td>\(S^1\)</td><td>an angle</td><td>difference wrapped to \([-\pi,\pi)\)</td></tr>
+          <tr><td>\(S^2\)</td><td>a direction</td><td>great-circle arcs; basis carried from the north pole</td></tr>
+          <tr><td>\(S^3\)</td><td>orientation (unit quaternion)</td><td>\(\operatorname{Exp}_q(u)=q\otimes\exp(u)\), \(\operatorname{Log}_q(p)=\log(q^{-1}\otimes p)\)</td></tr>
+          <tr><td>products</td><td>poses, e.g. \(\mathbb{R}^3\times S^3\)</td><td>factor by factor</td></tr>
+        </tbody></table></div>
+      <h3>What Log is, and whether there is one formula</h3>
+      <p>\(\operatorname{Log}\) is the inverse of \(\operatorname{Exp}\). \(\operatorname{Log}_x(y)\) is the tangent vector at \(x\) that says which direction to leave \(x\) in, and how far to go, to reach \(y\) along the shortest path on the manifold. There is one generic definition but no single generic formula.</p>
+      <p>The definition rests on geodesics. A geodesic \(\gamma(t)\) is the straight line of the manifold: the curve with no acceleration within the surface. \(\operatorname{Exp}_x(u)\) starts at \(x\) with velocity \(u\), follows the geodesic for one unit of time, and returns the point reached. \(\operatorname{Log}_x(y)\) is the \(u\) that gets you to \(y\), taking the shortest one if several exist.</p>
+      <div class="eq">\[ \operatorname{Exp}_x(u) = \gamma(1) \;\;\text{with}\;\; \gamma(0)=x,\ \dot\gamma(0)=u, \qquad \operatorname{Exp}_x\big(\operatorname{Log}_x(y)\big) = y, \qquad \|\operatorname{Log}_x(y)\| = \operatorname{dist}(x,y) \]</div>
+      <p>On an arbitrary manifold, finding the geodesic means solving a differential equation, and \(\operatorname{Log}\) has to be found numerically. Closed formulas exist only where the geodesics are known, which is the case for every manifold in the paper.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Manifold</th><th>Geodesics are</th><th>\(\operatorname{Log}_x(y)\)</th></tr></thead>
+        <tbody>
+          <tr><td>\(\mathbb{R}^n\)</td><td>straight lines</td><td>\(y - x\)</td></tr>
+          <tr><td>\(S^1\)</td><td>arcs</td><td>\(\operatorname{wrap}(y-x)\) to \([-\pi,\pi)\)</td></tr>
+          <tr><td>unit sphere \(S^n\)</td><td>great circles</td><td>\(\theta\,\dfrac{y-\cos\theta\,x}{\sin\theta}\) with \(\theta=\arccos(x\cdot y)\)</td></tr>
+          <tr><td>rotations as quaternions</td><td>rotations about a fixed axis</td><td>\(\log(x^{-1}\otimes y)\): axis times angle of the relative rotation</td></tr>
+          <tr><td>products</td><td>factor by factor</td><td>the factors' Logs, concatenated</td></tr>
+        </tbody></table></div>
+      <p>Two patterns cover these. On a sphere, \(y-\cos\theta\,x\) is the part of \(y\) perpendicular to \(x\); it points along the great circle towards \(y\) and has length \(\sin\theta\), so it is normalised and scaled by the arc length \(\theta\). The code then writes that vector in a two-dimensional basis of the tangent plane. On a group such as the rotations, the relative element \(x^{-1}\otimes y\) moves the problem to the identity, and the group logarithm is taken there. For a unit quaternion with vector part \(v\) and scalar part \(w\) it is</p>
+      <div class="eq">\[ \log(v, w) = 2\,\operatorname{atan2}(|v|,\,w)\;\frac{v}{|v|} \]</div>
+      <p>\(\operatorname{Log}\) stops being unique where shortest paths do: opposite points on a sphere, or a rotation of exactly 180°. That is the discontinuity the paper moves out of the way with covers, shown in the full-turn section below.</p>
+      <h3>Worked example: the Log between two poses</h3>
+      <p>Take two tool poses. Each is a position in metres and an orientation as a unit quaternion \((x,y,z,w)\).</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Pose</th><th>Position</th><th>Orientation</th><th>Quaternion</th></tr></thead>
+        <tbody>
+          <tr><td>\(x_1\)</td><td>\((0.4,\;0,\;0.3)\)</td><td>90° about the z axis</td><td>\(q_1 = (0,\;0,\;0.7071,\;0.7071)\)</td></tr>
+          <tr><td>\(x_2\)</td><td>\((0.5,\;0.1,\;0.3)\)</td><td>90° about the x axis</td><td>\(q_2 = (0.7071,\;0,\;0,\;0.7071)\)</td></tr>
+        </tbody></table></div>
+      <p>A pose lives on the product \(\mathbb{R}^3\times S^3\), so the Log is taken factor by factor and the two results are stacked into one 6-vector.</p>
+      <p><b>Step 1, position.</b> On \(\mathbb{R}^3\) the Log is a subtraction.</p>
+      <div class="eq">\[ u_{\text{pos}} = p_2 - p_1 = (0.5-0.4,\;\; 0.1-0,\;\; 0.3-0.3) = (0.1,\;0.1,\;0) \]</div>
+      <p><b>Step 2, relative rotation.</b> Subtracting quaternions would not give a rotation. The rotation that leads from \(q_1\) to \(q_2\) is \(r = q_1^{-1}\otimes q_2\). The inverse of a unit quaternion flips the sign of its vector part, so \(q_1^{-1} = (0,\;0,\;-0.7071,\;0.7071)\).</p>
+      <p>The quaternion product of \(a=(a_x,a_y,a_z,a_w)\) and \(b=(b_x,b_y,b_z,b_w)\) is</p>
+      <div class="eq">\[ \begin{aligned} r_x &= a_w b_x + a_x b_w + a_y b_z - a_z b_y \\ r_y &= a_w b_y - a_x b_z + a_y b_w + a_z b_x \\ r_z &= a_w b_z + a_x b_y - a_y b_x + a_z b_w \\ r_w &= a_w b_w - a_x b_x - a_y b_y - a_z b_z \end{aligned} \]</div>
+      <p>With \(a = q_1^{-1}\), \(b = q_2\) and \(0.7071^2 = 0.5\), only one term in each line is non-zero:</p>
+      <div class="eq">\[ \begin{aligned} r_x &= a_w b_x = (0.7071)(0.7071) = 0.5 \\ r_y &= a_z b_x = (-0.7071)(0.7071) = -0.5 \\ r_z &= a_z b_w = (-0.7071)(0.7071) = -0.5 \\ r_w &= a_w b_w = (0.7071)(0.7071) = 0.5 \end{aligned} \qquad\Rightarrow\qquad r = (0.5,\;-0.5,\;-0.5,\;0.5) \]</div>
+      <p><b>Step 3, shortest way round.</b> \(r\) and \(-r\) are the same rotation. If \(r_w &lt; 0\), replace \(r\) by \(-r\) so that the angle comes out at most 180°. Here \(r_w = 0.5\), so nothing changes.</p>
+      <p><b>Step 4, angle and axis.</b> Split \(r\) into its vector part \(v = (0.5,\,-0.5,\,-0.5)\) and scalar part \(w = 0.5\). A unit quaternion stores \(|v| = \sin(\theta/2)\) and \(w = \cos(\theta/2)\).</p>
+      <div class="eq">\[ |v| = \sqrt{0.25+0.25+0.25} = 0.8660, \qquad \theta = 2\,\operatorname{atan2}(0.8660,\;0.5) = 2\times 60^\circ = 120^\circ = 2.0944\ \text{rad} \]</div>
+      <div class="eq">\[ \text{axis} = \frac{v}{|v|} = (0.5774,\;-0.5774,\;-0.5774) \]</div>
+      <p><b>Step 5, rotation vector.</b> The Log is the axis scaled by the angle.</p>
+      <div class="eq">\[ u_{\text{rot}} = \theta\cdot\text{axis} = 2.0944\times(0.5774,\;-0.5774,\;-0.5774) = (1.2092,\;-1.2092,\;-1.2092) \]</div>
+      <p><b>Step 6, stack.</b></p>
+      <div class="eq">\[ u = \operatorname{Log}_{x_1}(x_2) = (\underbrace{0.1,\;0.1,\;0}_{\text{metres}},\;\underbrace{1.2092,\;-1.2092,\;-1.2092}_{\text{radians}}) \]</div>
+      <p>Read it as an instruction given at \(x_1\): move 10 cm in x and 10 cm in y, and turn 120° about the axis \((1,-1,-1)/\sqrt3\). The rotation part is expressed in the tool's own frame at \(x_1\), because the code defines \(\operatorname{Log}_q(p)=\log(q^{-1}\otimes p)\).</p>
+      <p><b>Check with Exp.</b> Walking from \(x_1\) along \(u\) must arrive at \(x_2\). The position is \(p_1 + u_{\text{pos}} = (0.5,\,0.1,\,0.3)\). For the orientation, \(\exp(u_{\text{rot}})\) turns the rotation vector back into the quaternion \((\text{axis}\cdot\sin 60^\circ,\;\cos 60^\circ) = (0.5,\,-0.5,\,-0.5,\,0.5) = r\), and \(q_1\otimes r = q_1\otimes q_1^{-1}\otimes q_2 = q_2\).</p>
+      <p>The same computation in the package:</p>
+      <div class="note"><code>M = pose_manifold()</code><br><code>x1 = [0.4, 0, 0.3, 0, 0, 0.7071, 0.7071]</code><br><code>x2 = [0.5, 0.1, 0.3, 0.7071, 0, 0, 0.7071]</code><br><code>u = M.log(x1, x2)</code> gives <code>[0.1, 0.1, 0, 1.2092, -1.2092, -1.2092]</code><br><code>M.exp(x1, u)</code> gives back <code>x2</code></div>
+      <p>On the simpler manifolds the same idea takes one line. For two angles on \(S^1\), 170° and −170°, the Log is the difference wrapped to \([-180^\circ,180^\circ)\): \(-170-170=-340^\circ\), which wraps to \(+20^\circ = 0.349\) rad. A plain subtraction would have sent the tool 340° the wrong way round.</p>
+      <h3>Two properties the code relies on</h3>
+      <p>Tangent vectors at different points live in different vector spaces. \(\operatorname{Log}_x(y)\) is a vector at \(x\), \(\operatorname{Log}_y(x)\) is a vector at \(y\), and a covariance attached to \(x\) cannot be used at \(y\) as it is. Parallel transport moves a vector along the geodesic without turning it relative to the manifold. In orthonormal bases it is a rotation matrix \(R\):</p>
+      <div class="eq">\[ v' = R\,v, \qquad \Sigma' = R\,\Sigma\,R^\top, \qquad R = \Gamma_{x\to y} \]</div>
+      <p>Each manifold class in the code carries two flags that say when this bookkeeping can be skipped.</p>
+      <p><b>Trivial transport</b> (<code>trivial_transport</code>) means \(R = I\) for every pair of points. It depends on the manifold and on the tangent bases chosen on it: there must be a set of basis fields that is defined everywhere and is itself parallel. A vector or covariance then has the same coordinates in every tangent space.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Manifold</th><th>Trivial?</th><th>Why</th></tr></thead>
+        <tbody>
+          <tr><td>\(\mathbb{R}^n\)</td><td>yes</td><td>the same axes everywhere</td></tr>
+          <tr><td>\(S^1\)</td><td>yes</td><td>one tangent direction, the same all the way round</td></tr>
+          <tr><td>\(S^3\)</td><td>yes</td><td>body-frame axes \(q\otimes e_i\), the basis at the identity moved by the quaternion product</td></tr>
+          <tr><td>\(S^2\)</td><td>no</td><td>no basis field without a singularity exists (hairy ball theorem), and the result depends on the path</td></tr>
+        </tbody></table></div>
+      <p>On \(S^2\), carrying a vector around a closed loop turns it by the solid angle the loop encloses, so no choice of basis can make transport the identity. The code computes a real rotation there.</p>
+      <div class="note">On \(S^3\) the identity transport is the one that belongs to the group structure (left translation), not the Levi-Civita transport of the sphere. Both have the same geodesics, but Levi-Civita transport would also turn a vector by half the geodesic's rotation angle about its axis. The package uses the group version.</div>
+      <p><b>Antisymmetric log</b> (<code>antisymmetric_log</code>) means the two logarithms between a pair of points are the same coordinate vector with opposite sign. Geometrically they are always related: walking the geodesic backwards gives the reversed velocity, carried to the other end.</p>
+      <div class="eq">\[ \operatorname{Log}_y(x) = -\,\Gamma_{x\to y}\operatorname{Log}_x(y) \quad\text{always}, \qquad \operatorname{Log}_y(x) = -\operatorname{Log}_x(y) \quad\text{when } \Gamma_{x\to y} = I \]</div>
+      <p>So the property holds where transport along the connecting geodesic is the identity:</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Manifold</th><th>Check</th></tr></thead>
+        <tbody>
+          <tr><td>\(\mathbb{R}^n\)</td><td>\(y - x = -(x - y)\)</td></tr>
+          <tr><td>\(S^1\)</td><td>\(\operatorname{wrap}(b-a) = -\operatorname{wrap}(a-b)\)</td></tr>
+          <tr><td>\(S^3\)</td><td>\(\log(p^{-1}\otimes q) = \log\big((q^{-1}\otimes p)^{-1}\big) = -\log(q^{-1}\otimes p)\)</td></tr>
+          <tr><td>\(S^2\)</td><td>fails: the bases at \(x\) and \(y\) are turned against each other, so the components differ by that rotation and not only by the sign</td></tr>
+        </tbody></table></div>
+      <p>The two flags are used in two places. The diagonal kernel of the kernels section applies one scalar kernel to each component of \(\operatorname{Log}_s(s')\), and any kernel must satisfy \(k(s,s') = k(s',s)^\top\). That requires \(|\operatorname{Log}_s(s')_p| = |\operatorname{Log}_{s'}(s)_p|\) for every component \(p\), which is the antisymmetric log; <code>DiagonalKernel</code> therefore refuses \(S^2\). The KMP needs trivial transport when it uses several process means, because it then mixes results from different tangent spaces. A product manifold has a flag only if all its factors have it.</p>
+      <p class="where">In the code: <b>kmp/manifolds.py</b> · <code>Euclidean</code>, <code>S1</code>, <code>S2</code>, <code>S3</code>, <code>Product</code> each with <code>exp</code>, <code>log</code>, <code>transport</code>, and the flags <code>antisymmetric_log</code>, <code>trivial_transport</code></p>
+    </div>
+  </section>
+
+  <section id="turn">
+    <div class="col">
+      <h2>Orientation through a full turn</h2>
+      <p>The earlier way to handle orientation was to pick one point, map every orientation into the tangent space there, and run an ordinary KMP on those vectors. This is the single tangent space (STS) approach. It breaks when the motion turns far from that point, because the logarithm jumps: half a turn one way and half a turn the other way are the same orientation, yet their tangent vectors are \(+\pi\) and \(-\pi\). A smooth kernel then interpolates between the two through zero.</p>
+      <p>The paper's fix uses a covering space. \(S^3\) covers the rotations twice (\(q\) and \(-q\) are the same rotation), so tangent values can range over \([-2\pi, 2\pi)\) instead of \([-\pi,\pi)\), which pushes the jump a full turn away from the process mean. For an angle on \(S^1\) the cover is the whole real line, so the jump disappears. The demo uses that simplest case: a tool turning about one axis.</p>
+    </div>
+    <div class="bench">
+      <h3>A tool that keeps turning</h3>
+      <div class="hint">Thirty reference angles along the motion. Both models use the same kernel and the same data.</div>
+      <div class="controls">
+        <label class="ctl" for="d2-turns">Total rotation <output id="d2-turns-o"></output><input type="range" id="d2-turns" min="0.25" max="3" step="0.05" value="1"></label>
+        <label class="ctl" for="d2-s">Query input s <output id="d2-s-o"></output><input type="range" id="d2-s" min="0" max="1" step="0.005" value="0.52"></label>
+      </div>
+      <div class="split">
+        <canvas id="d2" aria-label="Predicted rotation over the input s for both methods"></canvas>
+        <canvas id="d2dial" aria-label="Predicted orientation at the chosen input"></canvas>
+      </div>
+      <div class="legend">
+        <span style="--k:var(--ink2)">ground truth</span>
+        <span style="--k:var(--c2)">single tangent space</span>
+        <span style="--k:var(--c1)">Riemannian KMP (logs on the cover)</span>
+      </div>
+      <div class="readout" id="d2-out"></div>
+    </div>
+    <div class="col">
+      <p>Below half a turn the two agree. Past it, the single tangent space model fails around the middle of the motion and the Riemannian one does not. On full poses the library reproduces the paper's Table I: 3 mrad of rotation error against 211 mrad for the baseline.</p>
+      <p>For orientations the double cover buys one full turn on either side of \(e\). Beyond that the paper keeps several instances of \(\operatorname{Log}_\mu(e)\) and uses the one whose jump is furthest from the query. In the code this is <code>KMP(..., n_instances=8)</code>, tested on a motion of three full turns.</p>
+      <p class="where">In the code: <b>kmp/manifolds.py</b> · <code>log(x, y, cover=True)</code>, <code>align</code> &nbsp; <b>kmp/kmp.py</b> · <code>n_instances</code></p>
+    </div>
+  </section>
+
+  <section id="adapt">
+    <div class="col">
+      <h2>Adapting a learned motion</h2>
+      <h3>Via points</h3>
+      <p>To force the motion through a new pose, append it to the reference with a very small covariance. Nothing else changes: the same equations now see one more, very trustworthy, point. A larger covariance gives a gentle pull instead of a hard constraint. The only cost is that \(K+\lambda\Sigma\) grows by one block, which is what the <a href="#cholesky">fast updates</a> are for.</p>
+      <h3>Soft null-space deformations</h3>
+      <p>The second scheme does not add a constraint. It asks for a displacement and lets the learned covariance decide how much of it to grant. For a desired pose \(\hat\xi\) at inputs \(\hat s\):</p>
+      <div class="eq">\[ \mathbb{E}[\xi'(s^*)] = \operatorname{Exp}_e\!\Big(-k^*_{\parallel}\Psi_{\parallel}\operatorname{Log}_\mu(e) \;+\; \big[\hat k^*_{\parallel} - k^*_{\parallel}\Psi_{\parallel}\hat K_{\parallel}\big]\,\bar K_{\parallel}^{-1}\,d\Big), \qquad \Psi_{\parallel}=(K_{\parallel}+\lambda\Sigma)^{-1} \tag{15} \]</div>
+      <p>\(d\) is the requested displacement, \(\hat K\) the kernel between the reference inputs and \(\hat s\), and \(\bar K\) the kernel among the \(\hat s\). The bracket is the interesting part. Where the reference is confident, \(k^*\Psi\hat K\) nearly equals \(\hat k^*\) and the bracket vanishes: the request is refused. Where the reference is loose or absent, the bracket is close to \(\hat k^*\) and the request passes. The predicted covariance is unchanged.</p>
+      <p>You can see both schemes in the <a href="#playground">playground</a> above. Even on the loose half only a fraction of a null-space request passes, which is why the paper notes that the displacement is scaled in practice.</p>
+      <p class="where">In the code: <b>kmp/kmp.py</b> · <code>KMP.add</code>, <code>KMP.remove</code>, <code>NullspaceAction</code></p>
+      <pre><code>idx = model.add(s_via, pose_via, 1e-8)       # hard via point (Algorithm 2)
+model.remove(idx)                            # take it back (Algorithm 3)
+
+from kmp import NullspaceAction
+moved = model.predict(s, nullspace=NullspaceAction(s_hat, target_pose, scale=20.0))</code></pre>
+      <div class="note">One deliberate difference from the paper: the code takes the displacement \(d\) as a difference in the tangent space at \(e\). The paper's form, a transported \(\operatorname{Log}_{\xi}(\hat\xi)\), turned about the wrong axis for orientations far from \(e\); a test caught it. The two agree to first order near \(e\).</div>
+    </div>
+  </section>
+
+  <section id="frames">
+    <div class="col">
+      <h2>Task frames and charts</h2>
+      <p>A pick-and-place motion depends on where the objects are. Task parameterization learns one model per object, each in that object's own coordinate frame. At run time every local prediction is moved into the world with the object's current pose, a rotation \(A\) and an origin \(b\):</p>
+      <div class="eq">\[ \mu_{A,b} = \operatorname{Exp}_b\!\big(A\,\operatorname{Log}_e(\mu)\big), \qquad \Sigma_{A,b} = A\,\Sigma\,A^\top \tag{16, 17} \]</div>
+      <p>The moved Gaussians are then multiplied. The product of Gaussians is dominated by whichever factor is more certain, so the fused motion follows the pick frame while that model is confident and hands over to the place frame later.</p>
+      <p>The paper adds a geometric prior on top: the same pose can be written in different charts. Besides Cartesian coordinates \(\mathcal{M}_1=\mathbb{R}^3\times SO(3)\) it uses cylindrical \(\mathcal{M}_2 = S^1\times\mathbb{R}^2\times SO(3)\) and spherical \(\mathcal{M}_3 = S^2\times\mathbb{R}\times SO(3)\) coordinates. On \(\mathcal{M}_2\) the identity orientation turns with the azimuth, so "approach the bottle from any side, facing it" is a single Gaussian with a large variance along the angle. In Cartesian coordinates that set is a ring and no single Gaussian describes it.</p>
+      <p class="where">In the code: <b>kmp/task_param.py</b> · <code>Frame</code>, <code>Cylindrical</code>, <code>Spherical</code>, <code>TaskParameterizedKMP</code></p>
+      <pre><code>from kmp import TaskParameterizedKMP, Cylindrical, Cartesian, Frame
+
+tp = TaskParameterizedKMP([grasp_model, place_model], [Cylindrical(), Cartesian()])
+out = tp.predict(s, [Frame(bottle_pos, bottle_quat), Frame(place_pos, place_quat)])
+out.world, out.cov                           # fused poses in the world, covariance on the chart</code></pre>
+    </div>
+  </section>
+
+  <section id="kernels">
+    <div class="col">
+      <h2>Matrix-valued kernels</h2>
+      <p>The output of a pose model has six components, so the kernel must return a 6×6 block for every pair of inputs. The usual choice is a scalar kernel times the identity:</p>
+      <div class="eq">\[ \mathbf{k}(s,s') = k(s,s')\,I, \qquad k_{\mathrm{RBF}}(r)=e^{-r^2/2}, \quad r = \frac{\lVert \operatorname{Log}_s(s')\rVert}{l} \tag{18, 20} \]</div>
+      <p>This is called separable. Its weakness is in the epistemic part: the same scalar multiplies every component, so the model is equally unsure about all of them. For a time-driven trajectory that is fine. For a state-driven policy, where the input is the pose and the output is a velocity, it is a real limitation. If the robot is pushed sideways, it is uncertain about the sideways direction, and still knows perfectly well how to keep moving forward.</p>
+      <p>The paper's diagonal kernel multiplies the scalar kernel by a second kernel evaluated per coordinate of the logarithm:</p>
+      <div class="eq">\[ \mathbf{k}(s,s') = k(s,s')\cdot K_{\mathrm{diag}}(s,s'), \qquad K_{\mathrm{diag},p,p}(s,s') = k\big(\,\lvert \operatorname{Log}_s(s')_p\rvert\,\big) \tag{22, 23} \]</div>
+      <p>Each degree of freedom \(p\) now loses confidence according to how far the state has moved along that coordinate. The kernel needs \(\operatorname{Log}_s(s')=-\operatorname{Log}_{s'}(s)\), which holds on \(\mathbb{R}^n\), \(S^1\) and \(S^3\) and fails on \(S^2\).</p>
+    </div>
+    <div class="bench">
+      <h3>A velocity policy pushed off its path</h3>
+      <div class="hint">Eleven states along the horizontal axis have a known velocity to the right. Click anywhere to release the robot from that point.</div>
+      <div class="controls">
+        <div class="ctl"><span>Kernel</span>
+          <div class="seg"><input type="radio" name="d3-k" id="d3-sep" value="sep"><label for="d3-sep">Separable</label><input type="radio" name="d3-k" id="d3-diag" value="diag" checked><label for="d3-diag">Diagonal</label></div></div>
+        <label class="ctl check" for="d3-fuse"><input type="checkbox" id="d3-fuse" checked> Fuse with the stabilizing policy</label>
+        <label class="ctl" for="d3-l">Length scale l <output id="d3-l-o"></output><input type="range" id="d3-l" min="0.15" max="1" step="0.05" value="0.6"></label>
+        <label class="ctl" for="d3-ld">Per-DoF length scale (the only one when separable) <output id="d3-ld-o"></output><input type="range" id="d3-ld" min="0.1" max="0.8" step="0.05" value="0.3"></label>
+      </div>
+      <canvas id="d3" class="click" tabindex="0" aria-label="Velocity field and covariance ellipses of the state-based policy"></canvas>
+      <div class="legend">
+        <span class="dot" style="--k:var(--c2)">states with known velocity</span>
+        <span style="--k:var(--c3)">velocity</span>
+        <span class="fill" style="--k:var(--band)">covariance per DoF</span>
+        <span style="--k:var(--c1)">rollout from your click</span>
+      </div>
+      <div class="readout" id="d3-out"></div>
+    </div>
+    <div class="col">
+      <p>With the separable kernel the ellipses are circles. With the diagonal kernel they stretch along the direction of the push only. Away from the data the learned policy alone would be useless, so it is fused with a stabilizing policy that points to the nearest known state and has a fixed covariance. The product of the two Gaussians lets each one lead where it is the more certain. The fused field of the diagonal kernel returns to the path and keeps moving forward; the separable one mostly just returns.</p>
+      <p class="where">In the code: <b>kmp/kernels.py</b> · <code>SeparableKernel</code>, <code>DiagonalKernel</code> &nbsp; <b>kmp/policy.py</b> · <code>StatePolicy</code></p>
+      <pre><code>from kmp import DiagonalKernel, StatePolicy, Euclidean, KMP
+import numpy as np
+
+kern = DiagonalKernel(M1, "matern32", lengthscale=[.4]*3 + [.8]*3, lengthscale_diag=[.15]*3 + [.2]*3)
+twist = KMP(kern, Euclidean(6), mean=np.zeros(6)).fit(states, twists, 1e-4, align=False)
+v, cov = StatePolicy(twist, M1, speed=0.5, sigma=0.1).velocity(pose)</code></pre>
+      <div class="note">A kernel built on geodesic distance is positive definite only for short enough length scales on a curved space. <code>max_valid_lengthscale</code> finds the limit by sampling, as the paper does for its Table II. On a circle the RBF kernel already fails near l = 0.6 while Matérn 3/2 is still valid.</div>
+    </div>
+  </section>
+
+  <section id="cholesky">
+    <div class="col">
+      <h2>Fast updates with Cholesky</h2>
+      <p>Everything above needs \((K+\lambda\Sigma)^{-1}\). For 100 poses that matrix is 600×600, and the original KMP inverts it again every time a via point is added or removed. The paper factors it once instead,</p>
+      <div class="eq">\[ L L^\top = K + \lambda\Sigma \tag{24} \]</div>
+      <p>with \(L\) lower triangular. Solving with \(L\) is one forward and one backward substitution, and no inverse is ever formed. The gain comes when the reference changes.</p>
+      <h3>Appending points</h3>
+      <p>New points go at the end. The old factor stays as the top-left block and only the new rows are computed:</p>
+      <div class="eq">\[ L^* = \begin{bmatrix} L & 0 \\ L^*_{21} & L^*_{22}\end{bmatrix}, \qquad L\,L^{*\top}_{21} = A^*_{12}, \qquad L^*_{22}L^{*\top}_{22} = A^*_{22} - L^*_{21}L^{*\top}_{21} \tag{26–28} \]</div>
+      <h3>Removing points</h3>
+      <p>Deleting a row of \(L\) still leaves a valid factor of the smaller matrix, but it is no longer triangular: every row below the deleted one has an entry sticking out to the right of the diagonal. Each such entry is rotated away with a Givens rotation applied from the right, which leaves the product \(LL^\top\) unchanged:</p>
+      <div class="eq">\[ r=\sqrt{L_{i,j-1}^2+L_{i,j}^2}, \qquad c_\theta = \frac{L_{i,j-1}}{r}, \qquad s_\theta = \frac{L_{i,j}}{r} \tag{49} \]</div>
+      <p>Removing the last points needs no rotation at all, only truncation. That is the common case: a via point being dragged is the most recent one.</p>
+    </div>
+    <div class="bench">
+      <h3>Watch the factor being repaired</h3>
+      <div class="hint">Each cell is an entry of L for a small kernel matrix. Click a row to remove that point, then step through the rotations.</div>
+      <div class="controls">
+        <button id="d4-add" type="button">Append a point</button>
+        <button id="d4-step" type="button">Apply next rotation</button>
+        <button id="d4-finish" type="button">Finish</button>
+        <button id="d4-reset" type="button">Reset</button>
+      </div>
+      <canvas id="d4" class="click" tabindex="0" aria-label="Entries of the Cholesky factor L"></canvas>
+      <div class="legend">
+        <span class="fill" style="--k:var(--c1)">entry of L (darker = larger)</span>
+        <span class="fill" style="--k:var(--c2)">entry right of the diagonal, to be rotated away</span>
+        <span class="fill" style="--k:var(--c3)">rows just appended</span>
+      </div>
+      <div class="readout" id="d4-out"></div>
+    </div>
+    <div class="col">
+      <p class="where">In the code: <b>kmp/cholesky.py</b> · <code>CholFactor.append</code>, <code>CholFactor.remove</code></p>
+      <pre><code>from kmp import CholFactor
+
+f = CholFactor(A)
+f.append(A12, A22)                 # eq. 26-28
+f.remove(rows, method="givens")    # Algorithm 3;  method="qr" is the same reduction in one LAPACK call
+x = f.solve(b)                     # two triangular solves, eq. 25</code></pre>
+    </div>
+  </section>
+
+  <section id="results">
+    <div class="col">
+      <h2>Does the implementation match the paper?</h2>
+      <p>Table I of the paper: a pose trajectory whose orientation turns by 2π. One thousand noisy poses are summarized by five Gaussians, 50 reference poses are extracted, and a KMP is fitted with an RBF kernel of length scale 0.1.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Method</th><th class="r">Position error</th><th class="r">Rotation error</th><th class="r">Paper, rotation</th></tr></thead>
+        <tbody>
+          <tr><td>Riemannian mixture regression</td><td class="r">1.84 mm</td><td class="r">2.8 mrad</td><td class="r">15.3 mrad</td></tr>
+          <tr><td>Riemannian KMP</td><td class="r">1.91 mm</td><td class="r">3.1 mrad</td><td class="r">15.2 mrad</td></tr>
+          <tr><td>Single tangent space KMP</td><td class="r">2.72 mm</td><td class="r">210.6 mrad</td><td class="r">269.4 mrad</td></tr>
+        </tbody></table></div>
+      <p>The pattern is the same: the Riemannian KMP is as accurate as the reference it was fitted to, and the baseline loses the orientation. The absolute numbers differ because the paper does not publish its trajectory or noise levels.</p>
+      <p>Timing for 100 reference poses, adding and removing three via points, and predicting 500 poses with covariance (milliseconds, NumPy, four BLAS threads):</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Variant</th><th class="r">Fit</th><th class="r">Add 3</th><th class="r">Remove 3</th><th class="r">Predict 500</th></tr></thead>
+        <tbody>
+          <tr><td>Explicit inverse</td><td class="r">14.0</td><td class="r">15.0</td><td class="r">8.2</td><td class="r">22.5</td></tr>
+          <tr><td>Cholesky</td><td class="r">6.6</td><td class="r">1.7</td><td class="r">1.2</td><td class="r">22.7</td></tr>
+          <tr><td>Paper, Cholesky (C++)</td><td class="r">7.9</td><td class="r">2.6</td><td class="r">1.3</td><td class="r">8.6</td></tr>
+        </tbody></table></div>
+      <p>Fitting and updating are two to nine times faster than the explicit inverse. Prediction with covariance is not faster in NumPy; the paper's gain there comes from parallel C++.</p>
+      <h3>How the code is tested</h3>
+      <ul>
+        <li><strong>Identities.</strong> On every manifold, Exp and Log invert each other, transport is a rotation, and transporting a geodesic's tangent gives the reverse tangent. Quaternion operations are checked against SciPy's rotations.</li>
+        <li><strong>Closed forms.</strong> In flat space the model equals equations 4 and 5 and plain Gaussian-process regression.</li>
+        <li><strong>Equivalence.</strong> Cholesky predictions equal the explicit inverse. Adding points equals refitting with them; removing equals refitting without them.</li>
+        <li><strong>Behaviour.</strong> Each claim on this page has a test: the full turn, via points, the data gap, the per-DoF uncertainty, fusion on the cylindrical chart.</li>
+      </ul>
+      <pre><code>cd kmp
+.venv/bin/python -m pytest tests                              # 192 tests
+PYTHONPATH=. .venv/bin/python benchmarks/paper_checks.py      # the two tables above
+cd benchmarks &amp;&amp; PYTHONPATH=.. ../.venv/bin/python figures.py   # static figures</code></pre>
+    </div>
+  </section>
+
+  <section id="code">
+    <div class="col">
+      <h2>Code map</h2>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Module</th><th>Paper</th><th>What it holds</th></tr></thead>
+        <tbody>
+          <tr><td><code>manifolds.py</code></td><td>II-A</td><td>Exp, Log and transport on ℝⁿ, S¹, S², S³ and products; covers</td></tr>
+          <tr><td><code>gaussian.py</code></td><td>II-B, App. A</td><td>Fréchet mean, Gaussian product, mixture model and regression</td></tr>
+          <tr><td><code>kernels.py</code></td><td>IV</td><td>Separable and diagonal kernels, RBF and Matérn, validity check</td></tr>
+          <tr><td><code>cholesky.py</code></td><td>V, App. B-B</td><td>Updatable Cholesky factor</td></tr>
+          <tr><td><code>kmp.py</code></td><td>III-A, III-B</td><td>Fit, predict, via points, null-space action</td></tr>
+          <tr><td><code>task_param.py</code></td><td>III-C</td><td>Frames, charts, fusion of local models</td></tr>
+          <tr><td><code>policy.py</code></td><td>IV-C, VI-C</td><td>State-based policy with a stabilizing policy</td></tr>
+        </tbody></table></div>
+      <h3>Where the code departs from the paper</h3>
+      <ul>
+        <li>The Jacobians between charts and the stabilizing policy come from another paper (reference 13). The Jacobians are computed numerically and the stabilizing policy has its own simple form.</li>
+        <li>The decorrelation of several null-space actions (reference 3) is not implemented.</li>
+        <li>Several process means, for more than a full turn, are not available when the output is on S².</li>
+        <li>The robot experiments of Section VI need the hardware and its controllers and are not reproduced.</li>
+      </ul>
+    </div>
+  </section>
+
+  <footer class="col">The live demos on this page are small JavaScript re-implementations of the same equations, written for the browser. The Python package is the reference; its numbers are the ones quoted in the tables.</footer>
+</div>
+
+<script>
+window.MathJax = { tex: { inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']], tags: 'none' }, svg: { fontCache: 'global' }, options: { enableMenu: false } };
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-svg.min.js" async></script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+  function radio(name) { var el = document.querySelector('input[name="' + name + '"]:checked'); return el ? el.value : null; }
+
+  // ------------------------------------------------------------------ linear algebra
+  function chol(A) {
+    var n = A.length, L = [], i, j, k, s;
+    for (i = 0; i < n; i++) { L.push(new Array(n).fill(0)); }
+    for (i = 0; i < n; i++) for (j = 0; j <= i; j++) {
+      s = A[i][j];
+      for (k = 0; k < j; k++) s -= L[i][k] * L[j][k];
+      L[i][j] = i === j ? Math.sqrt(Math.max(s, 1e-12)) : s / L[j][j];
+    }
+    return L;
+  }
+  function fsub(L, b) { var n = L.length, y = new Array(n), i, k, s; for (i = 0; i < n; i++) { s = b[i]; for (k = 0; k < i; k++) s -= L[i][k] * y[k]; y[i] = s / L[i][i]; } return y; }
+  function bsub(L, y) { var n = L.length, x = new Array(n), i, k, s; for (i = n - 1; i >= 0; i--) { s = y[i]; for (k = i + 1; k < n; k++) s -= L[k][i] * x[k]; x[i] = s / L[i][i]; } return x; }
+  function dot(a, b) { var s = 0, i; for (i = 0; i < a.length; i++) s += a[i] * b[i]; return s; }
+  var KERN = {
+    rbf: function (r) { return Math.exp(-0.5 * r * r); },
+    m32: function (r) { var a = Math.sqrt(3) * r; return (1 + a) * Math.exp(-a); },
+    m52: function (r) { var a = Math.sqrt(5) * r; return (1 + a + a * a / 3) * Math.exp(-a); }
+  };
+  function wrap(a) { return a - 2 * Math.PI * Math.floor((a + Math.PI) / (2 * Math.PI)); }
+
+  // scalar-output kernel regression with per-point noise: the 1-D KMP
+  function fitScalar(S, T, noise, kfun) {
+    var n = S.length, A = [], i, j;
+    for (i = 0; i < n; i++) { A.push(new Array(n)); for (j = 0; j < n; j++) A[i][j] = kfun(S[i], S[j]) + (i === j ? noise[i] : 0); }
+    var L = chol(A);
+    return { S: S, L: L, w: bsub(L, fsub(L, T)), k: kfun };
+  }
+  function kvec(m, s) { return m.S.map(function (si) { return m.k(s, si); }); }
+  function predictScalar(m, s) { var ks = kvec(m, s), v = fsub(m.L, ks); return { mean: dot(ks, m.w), prior: m.k(s, s), explained: dot(v, v), ks: ks }; }
+
+  // ------------------------------------------------------------------ plotting
+  function Plot(canvas, o) {
+    this.c = canvas; this.o = o;
+  }
+  Plot.prototype.begin = function () {
+    var c = this.c, o = this.o, dpr = window.devicePixelRatio || 1;
+    var w = Math.max(240, c.clientWidth), h = Math.round(o.height ? o.height(w) : w * (o.aspect || 0.5));
+    c.style.height = h + 'px';
+    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+    var g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+    this.g = g; this.w = w; this.h = h;
+    this.pl = o.padL === undefined ? 44 : o.padL; this.pr = 12; this.pt = 12; this.pb = o.padB === undefined ? 30 : o.padB;
+    if (o.equal) {                 // equal units on both axes, centred
+      var sx = (w - this.pl - this.pr) / (o.x[1] - o.x[0]), sy = (h - this.pt - this.pb) / (o.y[1] - o.y[0]), sc = Math.min(sx, sy);
+      this.sx = sc; this.sy = sc; this.ox = this.pl + ((w - this.pl - this.pr) - sc * (o.x[1] - o.x[0])) / 2; this.oy = this.pt + ((h - this.pt - this.pb) - sc * (o.y[1] - o.y[0])) / 2;
+    } else {
+      this.sx = (w - this.pl - this.pr) / (o.x[1] - o.x[0]); this.sy = (h - this.pt - this.pb) / (o.y[1] - o.y[0]); this.ox = this.pl; this.oy = this.pt;
+    }
+    return g;
+  };
+  Plot.prototype.X = function (x) { return this.ox + (x - this.o.x[0]) * this.sx; };
+  Plot.prototype.Y = function (y) { return this.oy + (this.o.y[1] - y) * this.sy; };
+  Plot.prototype.inv = function (px, py) { return [this.o.x[0] + (px - this.ox) / this.sx, this.o.y[1] - (py - this.oy) / this.sy]; };
+  Plot.prototype.axes = function (xt, yt, xl, yl, fmt) {
+    var g = this.g, self = this, o = this.o;
+    g.font = '11px ' + css('--mono'); g.fillStyle = css('--ink2'); g.strokeStyle = css('--grid'); g.lineWidth = 1;
+    g.textAlign = 'center'; g.textBaseline = 'top';
+    xt.forEach(function (x) { var px = self.X(x); g.beginPath(); g.moveTo(px, self.Y(o.y[0])); g.lineTo(px, self.Y(o.y[1])); g.stroke(); g.fillText(String(+x.toFixed(2)), px, self.Y(o.y[0]) + 6); });
+    g.textAlign = 'right'; g.textBaseline = 'middle';
+    yt.forEach(function (y) { var py = self.Y(y); g.beginPath(); g.moveTo(self.X(o.x[0]), py); g.lineTo(self.X(o.x[1]), py); g.stroke(); g.fillText(fmt ? fmt(y) : String(+y.toFixed(2)), self.X(o.x[0]) - 6, py); });
+    g.textAlign = 'right'; g.textBaseline = 'bottom';
+    if (xl) g.fillText(xl, self.X(o.x[1]), self.Y(o.y[0]) - 4);
+    g.textAlign = 'left'; g.textBaseline = 'top';
+    if (yl) g.fillText(yl, self.X(o.x[0]) + 6, self.Y(o.y[1]) + 2);
+  };
+  Plot.prototype.line = function (xs, ys, color, width, dash) {
+    var g = this.g, i; g.beginPath();
+    for (i = 0; i < xs.length; i++) { if (i === 0) g.moveTo(this.X(xs[i]), this.Y(ys[i])); else g.lineTo(this.X(xs[i]), this.Y(ys[i])); }
+    g.strokeStyle = color; g.lineWidth = width || 2; g.setLineDash(dash || []); g.lineJoin = 'round'; g.stroke(); g.setLineDash([]);
+  };
+  Plot.prototype.dot = function (x, y, color, r, shape) {
+    var g = this.g, px = this.X(x), py = this.Y(y); r = r || 4;
+    g.beginPath();
+    if (shape === 'diamond') { g.moveTo(px, py - r - 1); g.lineTo(px + r + 1, py); g.lineTo(px, py + r + 1); g.lineTo(px - r - 1, py); g.closePath(); }
+    else g.arc(px, py, r, 0, 2 * Math.PI);
+    g.fillStyle = color; g.fill(); g.strokeStyle = css('--surface'); g.lineWidth = 2; g.stroke();
+  };
+  function clip(p) { var g = p.g; g.save(); g.beginPath(); g.rect(p.X(p.o.x[0]), p.Y(p.o.y[1]), p.X(p.o.x[1]) - p.X(p.o.x[0]), p.Y(p.o.y[0]) - p.Y(p.o.y[1])); g.clip(); }
+  function range(a, b, n) { var out = [], i; for (i = 0; i < n; i++) out.push(a + (b - a) * i / (n - 1)); return out; }
+  function clickPos(canvas, ev) { var r = canvas.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; }
+  var redraws = [];
+
+  // ------------------------------------------------------------------ demo 1: playground
+  var d1 = { edits: [], plot: new Plot($('d1'), { x: [0, 1], y: [-0.62, 0.62], height: function (w) { return Math.max(260, Math.min(420, w * 0.46)); } }) };
+  function d1Reference(gap) {
+    var pts = [], i, s;
+    for (i = 0; i <= 26; i++) { s = i / 26; if (gap && s > 0.4 && s < 0.65) continue; pts.push({ s: s, mu: 0.3 * Math.sin(2 * Math.PI * s), v: s < 0.5 ? 2e-5 : 4e-3 }); }
+    return pts;
+  }
+  function d1Model(pts, l, lam, kern, e) {
+    var kf = function (a, b) { return KERN[kern](Math.abs(a - b) / l); };
+    return fitScalar(pts.map(function (p) { return p.s; }), pts.map(function (p) { return p.mu - e; }), pts.map(function (p) { return lam * p.v; }), kf);
+  }
+  function drawD1() {
+    var l = +$('d1-l').value, lam = Math.pow(10, +$('d1-lam').value), kern = $('d1-kern').value, scale = Math.pow(10, +$('d1-scale').value);
+    $('d1-l-o').textContent = l.toFixed(3); $('d1-lam-o').textContent = lam.toFixed(lam < 10 ? 1 : 0); $('d1-scale-o').textContent = '× ' + scale.toFixed(scale < 10 ? 1 : 0);
+    var ref = d1Reference($('d1-gap').checked), e = ref.reduce(function (a, p) { return a + p.mu; }, 0) / ref.length;
+    var base = d1Model(ref, l, lam, kern, e);
+    var vias = d1.edits.filter(function (q) { return q.type === 'via'; }), nulls = d1.edits.filter(function (q) { return q.type === 'null'; });
+    var model = vias.length ? d1Model(ref.concat(vias.map(function (q) { return { s: q.s, mu: q.y, v: 1e-8 }; })), l, lam, kern, e) : base;
+    // null-space shift, eq. (15):  [k^* - k* Psi K^] Kbar^-1 d
+    var shiftAt = function () { return 0; }, passed = null;
+    if (nulls.length) {
+      var P = nulls.length, cols = nulls.map(function (q) { return bsub(model.L, fsub(model.L, kvec(model, q.s))); });       // Psi K^
+      var Kbar = nulls.map(function (a, i) { return nulls.map(function (b, j) { return model.k(a.s, b.s) + (i === j ? 1e-8 : 0); }); });
+      var d = nulls.map(function (q) { return scale * (q.y - (e + predictScalar(model, q.s).mean)); });
+      var Lb = chol(Kbar), c = bsub(Lb, fsub(Lb, d));
+      shiftAt = function (s) { var ks = kvec(model, s), out = 0, p; for (p = 0; p < P; p++) out += (model.k(s, nulls[p].s) - dot(ks, cols[p])) * c[p]; return out; };
+      var last = nulls[P - 1], asked = last.y - (e + predictScalar(model, last.s).mean);
+      passed = { asked: asked, got: shiftAt(last.s), s: last.s };
+    }
+    var p = d1.plot, g = p.begin(), xs = range(0, 1, 240), mean = [], lo = [], hi = [], before = [];
+    xs.forEach(function (s) {
+      var r = predictScalar(model, s), sd = Math.sqrt(Math.max(0, (r.prior - r.explained) / lam)), m = e + r.mean + shiftAt(s);
+      mean.push(m); lo.push(m - 2 * sd); hi.push(m + 2 * sd); before.push(e + predictScalar(base, s).mean);
+    });
+    if ($('d1-gap').checked) { g.fillStyle = css('--shade'); g.fillRect(p.X(0.4), p.Y(0.62), p.X(0.65) - p.X(0.4), p.Y(-0.62) - p.Y(0.62)); }
+    p.axes([0, 0.2, 0.4, 0.6, 0.8, 1], [-0.6, -0.3, 0, 0.3, 0.6], 'input s', 'output');
+    clip(p);
+    g.beginPath(); xs.forEach(function (s, i) { if (i === 0) g.moveTo(p.X(s), p.Y(hi[i])); else g.lineTo(p.X(s), p.Y(hi[i])); });
+    for (var i = xs.length - 1; i >= 0; i--) g.lineTo(p.X(xs[i]), p.Y(lo[i]));
+    g.closePath(); g.fillStyle = css('--band'); g.fill();
+    if (d1.edits.length) p.line(xs, before, css('--ink2'), 1.5, [5, 4]);
+    p.line(xs, mean, css('--c1'), 2.5);
+    ref.forEach(function (q) { var sd = Math.sqrt(q.v); g.strokeStyle = css('--c2'); g.lineWidth = 1.5; g.beginPath(); g.moveTo(p.X(q.s), p.Y(q.mu - 2 * sd)); g.lineTo(p.X(q.s), p.Y(q.mu + 2 * sd)); g.stroke(); p.dot(q.s, q.mu, css('--c2'), 3.5); });
+    vias.forEach(function (q) { p.dot(q.s, q.y, css('--c1'), 6); });
+    nulls.forEach(function (q) { p.dot(q.s, q.y, css('--c3'), 5, 'diamond'); });
+    g.restore();
+    var gapSd = Math.sqrt(Math.max(0, (function () { var r = predictScalar(model, 0.525); return (r.prior - r.explained) / lam; })()));
+    var txt = ref.length + vias.length + ' reference points · predicted σ at s = 0.525: ' + gapSd.toFixed(3);
+    if (passed) txt += ' · last null-space action at s = ' + passed.s.toFixed(2) + ': asked ' + passed.asked.toFixed(3) + ', moved ' + passed.got.toFixed(3) + ' at scale ' + scale.toFixed(scale < 10 ? 1 : 0);
+    else if (!d1.edits.length) txt += ' · no corrections yet';
+    $('d1-out').textContent = txt;
+  }
+  $('d1').addEventListener('click', function (ev) {
+    var q = clickPos(this, ev), xy = d1.plot.inv(q[0], q[1]);
+    if (xy[0] < 0 || xy[0] > 1 || Math.abs(xy[1]) > 0.62) return;
+    d1.edits.push({ type: radio('d1-mode'), s: xy[0], y: xy[1] }); drawD1();
+  });
+  $('d1-clear').addEventListener('click', function () { d1.edits = []; drawD1(); });
+  ['d1-l', 'd1-lam', 'd1-kern', 'd1-gap', 'd1-scale', 'd1-via', 'd1-null'].forEach(function (id) { $(id).addEventListener('input', drawD1); });
+  redraws.push(drawD1);
+
+  // ------------------------------------------------------------------ demo 2: full turn
+  var d2 = { plot: new Plot($('d2'), { x: [0, 1], y: [-1, 3.2], height: function (w) { return Math.max(240, Math.min(380, w * 0.6)); } }), dial: new Plot($('d2dial'), { x: [-1.25, 1.25], y: [-1.25, 1.25], equal: true, padL: 4, padB: 4, height: function (w) { return Math.min(w, 260); } }) };
+  function drawD2() {
+    var T = +$('d2-turns').value, sq = +$('d2-s').value, N = 30, S = range(0, 1, N), theta = S.map(function (s) { return 2 * Math.PI * T * s; });
+    $('d2-turns-o').textContent = T.toFixed(2) + ' turns (' + Math.round(T * 360) + '°)'; $('d2-s-o').textContent = sq.toFixed(3);
+    var kf = function (a, b) { return KERN.rbf(Math.abs(a - b) / 0.1); }, noise = S.map(function () { return 1e-6; });
+    var sts = fitScalar(S, theta.map(wrap), noise, kf);                       // Log at e = 0, wrapped to [-pi, pi)
+    var e = Math.PI * T, riem = fitScalar(S, theta.map(function (t) { return t - e; }), noise, kf);   // Log on the cover R
+    var pSts = function (s) { return wrap(predictScalar(sts, s).mean); }, pRiem = function (s) { return wrap(e + predictScalar(riem, s).mean); };
+    var xs = range(0, 1, 300), unwrap = function (f) { var out = [], prev = null; xs.forEach(function (s) { var a = f(s); if (prev !== null) a = prev + wrap(a - prev); out.push(a); prev = a; }); return out.map(function (a) { return a / (2 * Math.PI); }); };
+    var a = unwrap(pSts), b = unwrap(pRiem), truth = xs.map(function (s) { return T * s; });
+    var lo = Math.min.apply(null, a.concat([0])), hi = Math.max.apply(null, a.concat([T]));
+    var p = d2.plot; p.o.y = [Math.floor((lo - 0.1) * 4) / 4, Math.ceil((hi + 0.1) * 4) / 4];
+    var g = p.begin(), ticks = [], step = (p.o.y[1] - p.o.y[0]) > 2.4 ? 0.5 : 0.25, y;
+    for (y = p.o.y[0]; y <= p.o.y[1] + 1e-9; y += step) ticks.push(y);
+    p.axes([0, 0.2, 0.4, 0.6, 0.8, 1], ticks, 'input s', 'rotation (turns)');
+    clip(p);
+    p.line(xs, truth, css('--ink2'), 5); p.line(xs, a, css('--c2'), 2); p.line(xs, b, css('--c1'), 2);
+    g.strokeStyle = css('--ink'); g.lineWidth = 1; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(p.X(sq), p.Y(p.o.y[0])); g.lineTo(p.X(sq), p.Y(p.o.y[1])); g.stroke(); g.setLineDash([]);
+    g.restore();
+    var q = d2.dial, h = q.begin(), tr = wrap(2 * Math.PI * T * sq), as = pSts(sq), ar = pRiem(sq);
+    h.strokeStyle = css('--grid'); h.lineWidth = 2; h.beginPath(); h.arc(q.X(0), q.Y(0), q.sx, 0, 2 * Math.PI); h.stroke();
+    function arrow(ang, color, len, width) {
+      var x = Math.cos(ang) * len, yy = Math.sin(ang) * len, hx = Math.cos(ang), hy = Math.sin(ang);
+      h.strokeStyle = color; h.fillStyle = color; h.lineWidth = width; h.lineCap = 'round';
+      h.beginPath(); h.moveTo(q.X(0), q.Y(0)); h.lineTo(q.X(x), q.Y(yy)); h.stroke();
+      h.beginPath(); h.moveTo(q.X(x + hx * 0.12), q.Y(yy + hy * 0.12)); h.lineTo(q.X(x - hy * 0.07), q.Y(yy + hx * 0.07)); h.lineTo(q.X(x + hy * 0.07), q.Y(yy - hx * 0.07)); h.closePath(); h.fill();
+    }
+    arrow(tr, css('--ink2'), 1.0, 7); arrow(as, css('--c2'), 0.86, 3); arrow(ar, css('--c1'), 0.72, 3);
+    h.fillStyle = css('--surface'); h.beginPath(); h.arc(q.X(0), q.Y(0), 5, 0, 2 * Math.PI); h.fill();
+    var errS = Math.abs(wrap(as - tr)), errR = Math.abs(wrap(ar - tr));
+    var worst = 0; xs.forEach(function (s) { worst = Math.max(worst, Math.abs(wrap(pSts(s) - 2 * Math.PI * T * s))); });
+    $('d2-out').textContent = 'error at s = ' + sq.toFixed(3) + ': single tangent space ' + errS.toFixed(4) + ' rad, Riemannian ' + errR.toExponential(1) + ' rad · worst single-tangent-space error along the motion: ' + worst.toFixed(2) + ' rad';
+  }
+  ['d2-turns', 'd2-s'].forEach(function (id) { $(id).addEventListener('input', drawD2); });
+  redraws.push(drawD2);
+
+  // ------------------------------------------------------------------ demo 3: matrix-valued kernels
+  var d3 = { start: [0.15, 0.42], plot: new Plot($('d3'), { x: [-0.12, 1.12], y: [-0.66, 0.66], equal: true, height: function (w) { return Math.max(260, Math.min(560, w * 1.07 * (1.32 / 1.24) * 0.95)); } }) };
+  var REF = range(0, 1, 11).map(function (x) { return [x, 0]; });
+  function d3Models() {
+    var kind = radio('d3-k'), l = +$('d3-l').value, ld = +$('d3-ld').value, models = [];
+    [0, 1].forEach(function (pdim) {
+      var kf = function (a, b) {
+        var u = [b[0] - a[0], b[1] - a[1]], r = Math.sqrt(u[0] * u[0] + u[1] * u[1]);
+        return kind === 'sep' ? KERN.rbf(r / ld) : KERN.rbf(r / l) * KERN.rbf(Math.abs(u[pdim]) / ld);     // eq. (18) vs (22)-(23)
+      };
+      models.push(fitScalar(REF, REF.map(function () { return pdim === 0 ? 0.3 : 0; }), REF.map(function () { return 1e-4; }), kf));
+    });
+    return models;
+  }
+  function d3Velocity(models, x, fuse) {
+    var v = [0, 0], va = [0, 0], i, best = 0, bd = Infinity;
+    for (i = 0; i < 2; i++) { var r = predictScalar(models[i], x); v[i] = r.mean; va[i] = Math.max(1e-9, r.prior - r.explained); }
+    if (!fuse) return { v: v, va: va };
+    REF.forEach(function (q, k) { var dd = Math.hypot(q[0] - x[0], q[1] - x[1]); if (dd < bd) { bd = dd; best = k; } });
+    var sp = 0.5 * Math.min(1, bd / 0.05) / Math.max(bd, 1e-12), vs = [(REF[best][0] - x[0]) * sp, (REF[best][1] - x[1]) * sp], out = [0, 0], ov = [0, 0];
+    for (i = 0; i < 2; i++) { ov[i] = 1 / (1 / va[i] + 1 / 0.1); out[i] = ov[i] * (v[i] / va[i] + vs[i] / 0.1); }     // product of two Gaussians
+    return { v: out, va: ov };
+  }
+  function drawD3() {
+    var fuse = $('d3-fuse').checked, models = d3Models(), p = d3.plot, g = p.begin();
+    $('d3-l-o').textContent = (+$('d3-l').value).toFixed(2) + (radio('d3-k') === 'sep' ? ' (unused)' : ''); $('d3-ld-o').textContent = (+$('d3-ld').value).toFixed(2);
+    p.axes([0, 0.25, 0.5, 0.75, 1], [-0.5, -0.25, 0, 0.25, 0.5], 'x₁', 'x₂');
+    clip(p);
+    var es = fuse ? 0.19 : 0.06, i, j;
+    for (i = 0; i < 8; i++) for (j = 0; j < 5; j++) {
+      var x = [0.02 + i * 0.137, -0.5 + j * 0.25], r = d3Velocity(models, x, fuse);
+      g.beginPath(); g.ellipse(p.X(x[0]), p.Y(x[1]), Math.max(1, es * Math.sqrt(r.va[0]) * p.sx), Math.max(1, es * Math.sqrt(r.va[1]) * p.sy), 0, 0, 2 * Math.PI); g.fillStyle = css('--band'); g.fill();
+      var ax = x[0] + r.v[0] * 0.28, ay = x[1] + r.v[1] * 0.28, len = Math.hypot(r.v[0], r.v[1]);
+      g.strokeStyle = css('--c3'); g.fillStyle = css('--c3'); g.lineWidth = 2; g.beginPath(); g.moveTo(p.X(x[0]), p.Y(x[1])); g.lineTo(p.X(ax), p.Y(ay)); g.stroke();
+      if (len > 0.02) { var ux = r.v[0] / len, uy = r.v[1] / len, hs = 0.022; g.beginPath(); g.moveTo(p.X(ax + ux * hs), p.Y(ay + uy * hs)); g.lineTo(p.X(ax - uy * hs * 0.6), p.Y(ay + ux * hs * 0.6)); g.lineTo(p.X(ax + uy * hs * 0.6), p.Y(ay - ux * hs * 0.6)); g.closePath(); g.fill(); }
+    }
+    var path = [d3.start.slice()], cur = d3.start.slice(), k, first = d3Velocity(models, cur, fuse);
+    for (k = 0; k < 400; k++) { var rr = d3Velocity(models, cur, fuse); cur = [cur[0] + rr.v[0] * 0.02, cur[1] + rr.v[1] * 0.02]; path.push(cur); if (cur[0] > 1.05 || Math.abs(cur[1]) > 0.7) break; }
+    p.line(path.map(function (q) { return q[0]; }), path.map(function (q) { return q[1]; }), css('--c1'), 2.5);
+    REF.forEach(function (q) { p.dot(q[0], q[1], css('--c2'), 4); });
+    p.dot(d3.start[0], d3.start[1], css('--c1'), 6);
+    g.restore();
+    var raw = d3Velocity(models, d3.start, false);
+    $('d3-out').textContent = 'at the release point (' + d3.start[0].toFixed(2) + ', ' + d3.start[1].toFixed(2) + '): learned variance x₁ ' + raw.va[0].toFixed(3) + ', x₂ ' + raw.va[1].toFixed(3) +
+      ' · ' + (fuse ? 'fused' : 'learned') + ' velocity forward ' + first.v[0].toFixed(3) + ', sideways ' + first.v[1].toFixed(3) + ' · rollout ends at x₁ = ' + cur[0].toFixed(2) + ', x₂ = ' + cur[1].toFixed(2);
+  }
+  $('d3').addEventListener('click', function (ev) { var q = clickPos(this, ev), xy = d3.plot.inv(q[0], q[1]); d3.start = [Math.max(-0.1, Math.min(1.1, xy[0])), Math.max(-0.64, Math.min(0.64, xy[1]))]; drawD3(); });
+  ['d3-sep', 'd3-diag', 'd3-fuse', 'd3-l', 'd3-ld'].forEach(function (id) { $(id).addEventListener('input', drawD3); });
+  redraws.push(drawD3);
+
+  // ------------------------------------------------------------------ demo 4: Cholesky updates
+  var d4 = { plot: null, pts: [], M: [], fresh: 0, rotations: 0, msg: '' };
+  function d4Kernel(a, b) { return KERN.rbf(Math.abs(a - b) / 0.22) + (a === b ? 0.05 : 0); }
+  function d4Matrix(pts) { return pts.map(function (a) { return pts.map(function (b) { return d4Kernel(a, b); }); }); }
+  function d4Reset() { d4.pts = [0.05, 0.19, 0.31, 0.46, 0.58, 0.72, 0.9]; d4.M = chol(d4Matrix(d4.pts)); d4.fresh = 0; d4.rotations = 0; d4.msg = 'Factor of a 7 × 7 kernel matrix. Click a row to remove that point.'; drawD4(); }
+  function d4Pending() { var i, j, M = d4.M; for (i = 0; i < M.length; i++) for (j = M[i].length - 1; j > i; j--) if (Math.abs(M[i][j]) > 1e-12) return [i, j]; return null; }
+  function d4Trim() { var m = d4.M.length; d4.M = d4.M.map(function (r) { return r.slice(0, m); }); }
+  function d4Rotate() {
+    var t = d4Pending(); if (!t) return false;
+    var i = t[0], j = t[1], M = d4.M, a = M[i][j - 1], b = M[i][j], r = Math.hypot(a, b), c = a / r, s = b / r, k;
+    for (k = i; k < M.length; k++) { var left = M[k][j - 1], right = M[k][j]; M[k][j - 1] = c * left + s * right; M[k][j] = -s * left + c * right; }    // eq. (47)-(49)
+    M[i][j] = 0; d4.rotations++;
+    if (!d4Pending()) { d4Trim(); d4.msg = 'Triangular again after ' + d4.rotations + ' rotation' + (d4.rotations === 1 ? '' : 's') + '.'; }
+    else d4.msg = 'Rotated columns ' + j + ' and ' + (j + 1) + ' to clear row ' + (i + 1) + '.';
+    return true;
+  }
+  function d4Residual() {
+    var A = d4Matrix(d4.pts), M = d4.M, worst = 0, i, j;
+    for (i = 0; i < M.length; i++) for (j = 0; j < M.length; j++) worst = Math.max(worst, Math.abs(dot(M[i], M[j]) - A[i][j]));
+    return worst;
+  }
+  function drawD4() {
+    var M = d4.M, rows = M.length, cols = M[0].length, c = $('d4'), dpr = window.devicePixelRatio || 1, w = Math.max(240, c.clientWidth);
+    var cell = Math.min(52, Math.floor((w - 40) / 11)), h = cell * 10 + 16;
+    c.style.height = h + 'px'; c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+    var g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+    var x0 = 34, y0 = 8, big = 0, i, j;
+    for (i = 0; i < rows; i++) for (j = 0; j < cols; j++) big = Math.max(big, Math.abs(M[i][j]));
+    d4.geo = { x0: x0, y0: y0, cell: cell, rows: rows };
+    g.font = '11px ' + css('--mono'); g.textBaseline = 'middle';
+    for (i = 0; i < rows; i++) {
+      g.fillStyle = css('--ink2'); g.textAlign = 'right'; g.fillText('p' + (i + 1), x0 - 8, y0 + i * cell + cell / 2);
+      for (j = 0; j < cols; j++) {
+        var v = M[i][j], px = x0 + j * cell, py = y0 + i * cell, out = j > i && Math.abs(v) > 1e-12, isNew = i >= rows - d4.fresh;
+        g.fillStyle = css('--grid'); g.fillRect(px + 1, py + 1, cell - 2, cell - 2);
+        if (Math.abs(v) > 1e-12) { g.globalAlpha = 0.25 + 0.75 * Math.abs(v) / big; g.fillStyle = out ? css('--c2') : (isNew ? css('--c3') : css('--c1')); g.fillRect(px + 1, py + 1, cell - 2, cell - 2); g.globalAlpha = 1; }
+        if (cell >= 30 && (Math.abs(v) > 1e-12 || j <= i)) { g.fillStyle = Math.abs(v) / big > 0.45 ? css('--surface') : css('--ink'); g.textAlign = 'center'; g.fillText(v.toFixed(2), px + cell / 2, py + cell / 2); }
+      }
+    }
+    var pending = d4Pending();
+    $('d4-step').disabled = !pending; $('d4-finish').disabled = !pending; $('d4-add').disabled = !!pending || rows >= 10;
+    $('d4-out').textContent = d4.msg + ' · ' + rows + ' points · largest error of L·Lᵀ against the kernel matrix: ' + d4Residual().toExponential(1);
+  }
+  $('d4').addEventListener('click', function (ev) {
+    if (d4Pending() || d4.M.length <= 3) return;
+    var q = clickPos(this, ev), geo = d4.geo, i = Math.floor((q[1] - geo.y0) / geo.cell);
+    if (i < 0 || i >= geo.rows) return;
+    d4.pts.splice(i, 1); d4.M.splice(i, 1); d4.fresh = 0; d4.rotations = 0;
+    if (!d4Pending()) { d4Trim(); d4.msg = 'Removed the last point: the factor is simply truncated, no rotation needed.'; }
+    else d4.msg = 'Removed point ' + (i + 1) + '. L·Lᵀ is still exact, but the rows below stick out past the diagonal.';
+    drawD4();
+  });
+  $('d4-step').addEventListener('click', function () { d4Rotate(); drawD4(); });
+  $('d4-finish').addEventListener('click', function () { var n = 0; while (d4Rotate() && n++ < 500) { /* all rotations */ } drawD4(); });
+  $('d4-reset').addEventListener('click', d4Reset);
+  $('d4-add').addEventListener('click', function () {
+    var L = d4.M, n = L.length, best = 0.5, gap = -1, k, cand;
+    for (k = 0; k < 40; k++) { cand = (k * 0.618034 + 0.137 * n) % 1; var dmin = Math.min.apply(null, d4.pts.map(function (q) { return Math.abs(q - cand); })); if (dmin > gap) { gap = dmin; best = cand; } }
+    var a12 = d4.pts.map(function (q) { return d4Kernel(q, best); }), row = fsub(L, a12);                        // L L21^T = A12, eq. (27)
+    var l22 = Math.sqrt(Math.max(1e-12, d4Kernel(best, best) - dot(row, row)));                                    // eq. (28)
+    d4.M = L.map(function (r) { return r.concat([0]); }); d4.M.push(row.concat([l22])); d4.pts.push(best); d4.fresh = 1; d4.rotations = 0;
+    d4.msg = 'Appended a point: the old factor is untouched, only the new row was computed.';
+    drawD4();
+  });
+  redraws.push(drawD4);
+  d4.M = [[1]]; d4Reset();
+
+  // ------------------------------------------------------------------ redraw on resize and theme change
+  function all() { redraws.forEach(function (f) { f(); }); }
+  var pendingFrame = 0;
+  function schedule() { if (pendingFrame) return; pendingFrame = requestAnimationFrame(function () { pendingFrame = 0; all(); }); }
+  window.addEventListener('resize', schedule);
+  if (window.matchMedia) { var mq = window.matchMedia('(prefers-color-scheme: dark)'); if (mq.addEventListener) mq.addEventListener('change', schedule); }
+  new MutationObserver(schedule).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(schedule);
+  all();
+})();
+</script>
+</body>
+</html>
